@@ -4,6 +4,7 @@ set -euo pipefail
 INSTALL_DIR="${HOME}/.gemgo"
 BIN="${INSTALL_DIR}/gemgo"
 PLIST="${HOME}/Library/LaunchAgents/com.gemgo.daemon.plist"
+REPO="${GEMGO_REPO:-tronstudio/GemGo}"
 REMOTE_FLAGS=()
 
 if [[ "${1:-}" == "--remote" ]]; then
@@ -13,13 +14,88 @@ if [[ "${1:-}" == "--remote" ]]; then
   fi
 fi
 
-echo "=== 1. Building GemGo (zero-dependency Go binary) ==="
+echo "=== 1. Installing GemGo (zero-dependency Go binary) ==="
 umask 077
 mkdir -p "${HOME}/Library/LaunchAgents"
 mkdir -p "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs,cancel}
 chmod 0700 "${INSTALL_DIR}" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs,cancel}
-CGO_ENABLED=0 go build -ldflags="-s -w" -o "${BIN}" ./main.go
-chmod +x "${BIN}"
+
+install_from_source() {
+  local tmp_bin="${INSTALL_DIR}/.gemgo.tmp.$$"
+  echo "Building from local source..."
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${tmp_bin}" . || { rm -f "${tmp_bin}"; return 1; }
+  chmod +x "${tmp_bin}" || { rm -f "${tmp_bin}"; return 1; }
+  mv -f "${tmp_bin}" "${BIN}" || { rm -f "${tmp_bin}"; return 1; }
+}
+
+install_from_release() {
+  local arch asset tag effective_url base_url tmp_dir tmp_bin expected count actual
+  case "$(uname -m)" in
+    arm64) arch="arm64" ;;
+    x86_64) arch="amd64" ;;
+    *) echo "❌ Unsupported macOS architecture: $(uname -m)" >&2; return 1 ;;
+  esac
+  asset="gemgo-darwin-${arch}"
+  if [[ -n "${GEMGO_VERSION:-}" ]]; then
+    tag="${GEMGO_VERSION}"
+  else
+    effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")" || return 1
+    tag="${effective_url##*/}"
+    if [[ -z "${tag}" || "${tag}" == "releases" || "${tag}" == "latest" ]]; then
+      echo "❌ No published GitHub Release found for ${REPO}." >&2
+      return 1
+    fi
+  fi
+  base_url="https://github.com/${REPO}/releases/download/${tag}"
+  tmp_dir="$(mktemp -d)" || return 1
+  tmp_bin="${INSTALL_DIR}/.gemgo.tmp.$$"
+  trap 'rm -rf "${tmp_dir}" "${tmp_bin}"' RETURN
+
+  echo "Downloading prebuilt ${asset} (${tag}) from GitHub Releases..."
+  curl -fsSL "${base_url}/${asset}" -o "${tmp_dir}/${asset}" || return 1
+  curl -fsSL "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt" || {
+    echo "❌ Failed to download checksums.txt for ${tag}; aborting." >&2
+    return 1
+  }
+  count="$(awk -v f="${asset}" '$2 == f {c++} END {print c+0}' "${tmp_dir}/checksums.txt")"
+  if [[ "${count}" != "1" ]]; then
+    echo "❌ Invalid checksums.txt: expected 1 entry for ${asset}, found ${count}." >&2
+    return 1
+  fi
+  expected="$(awk -v f="${asset}" '$2 == f {print $1}' "${tmp_dir}/checksums.txt")"
+  if [[ ! "${expected}" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "❌ Invalid SHA-256 format in checksums.txt for ${asset}." >&2
+    return 1
+  fi
+  actual="$(shasum -a 256 "${tmp_dir}/${asset}" | awk '{print $1}')" || return 1
+  if [[ "${expected}" != "${actual}" ]]; then
+    echo "❌ Checksum mismatch for ${asset}!" >&2
+    return 1
+  fi
+  echo "SHA-256 checksum verified (${tag})."
+
+  cp "${tmp_dir}/${asset}" "${tmp_bin}" || return 1
+  chmod +x "${tmp_bin}" || return 1
+  xattr -d com.apple.quarantine "${tmp_bin}" 2>/dev/null || true
+  mv -f "${tmp_bin}" "${BIN}" || return 1
+}
+
+if [[ "${GEMGO_FROM_SOURCE:-0}" == "1" ]]; then
+  install_from_source
+elif [[ -f "./main.go" && "${GEMGO_USE_RELEASE:-0}" != "1" ]] && command -v go >/dev/null 2>&1; then
+  install_from_source
+else
+  if ! install_from_release; then
+    if [[ -f "./main.go" ]] && command -v go >/dev/null 2>&1; then
+      echo "Release download failed; falling back to local Go build..."
+      install_from_source
+    else
+      echo "❌ Failed to install GemGo from GitHub Releases and no local Go + source found." >&2
+      echo "   Install Go 1.22+ (brew install go) and run inside the cloned repo, or check your network." >&2
+      exit 1
+    fi
+  fi
+fi
 
 echo "=== 2. Installing macOS LaunchAgent ==="
 xml_escape() {

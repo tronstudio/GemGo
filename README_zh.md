@@ -45,12 +45,21 @@ flowchart LR
 
 ## 前置条件
 
-- 从源码编译需要 macOS 和 Go 1.22 或更新版本。安装后，核心 Shell 和后台任务不需要额外运行时或软件包。
-- 浏览器正文读取还需要 Node.js、可从用户主目录解析的 `playwright-core`（例如在主目录执行 `npm install playwright-core`），以及已开启远程调试端口的 Chrome。默认端口为 8888，可用 `GEMGO_CDP_PORT` 修改。
+- **macOS（Apple Silicon 或 Intel）**。全功能零外部运行时依赖——不需要 Node.js、Python 或 Playwright。
+- `install.sh` 默认直接从 GitHub Releases 下载预编译二进制并校验 SHA-256，无需安装 Go；仅从源码编译时需要 Go 1.22+。
+- 可选的 Chrome 标签页与正文读取只需开启远程调试端口（默认 `9222`，可用 `GEMGO_CDP_PORT` 修改），GemGo 通过纯 Go 标准库 HTTP + WebSocket 直连 Chrome CDP。
 
 ## 快速开始
 
 ### 1. 纯本地模式（仅 Gemini Desktop，不监听任何端口）
+
+一行安装（自动下载 macOS 预编译二进制，无需安装 Go）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash
+```
+
+或从源码编译安装：
 
 ```bash
 git clone https://github.com/tronstudio/GemGo.git
@@ -66,8 +75,10 @@ bash install.sh
 ### 2. 本地 + 远程模式（电脑桌面端 + 手机 App / 网页版通吃）
 
 ```bash
-bash install.sh --remote
+curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash -s -- --remote
 ```
+
+*（在本地克隆目录中也可直接运行 `bash install.sh --remote`。）*
 
 用免费 **Tailscale Funnel** 暴露 `127.0.0.1:18765`（永久免费 HTTPS 域名，重启不变）：
 
@@ -90,14 +101,13 @@ tailscale funnel --bg 18765
 
 守护进程须以远程模式运行；撤销令牌不会删除已注册客户端。系统最多允许 32 个客户端、64 个活跃授权表单和 16 个并发任务；注册每来源每分钟最多 10 次，授权和令牌请求各最多 30 次。超过 7 天的已完成任务和日志在启动时及每小时清理，桥接日志超过 5 MiB 时轮转。
 
-服务只监听本机回环地址。默认按直接连接的地址限流，同一隧道的请求共享额度。仅当本机代理会覆盖或追加经过验证的客户端地址到 `X-Forwarded-For` 最后一项且无法绕过代理时，才可设置 `GEMGO_TRUST_PROXY_HEADERS=1` 按转发地址限流；否则该请求头可能被伪造。
 
 ## 环境变量配置
 
 - `GEMGO_DEFAULT_CWD`：默认工作目录（默认为当前用户的 `$HOME`）。
-- `GEMGO_CDP_PORT`：可选的本机 Chrome CDP 端口（默认 `8888`）。
+- `GEMGO_CDP_PORT`：可选的本机 Chrome CDP 端口（默认 `9222`）。
 - `GEMGO_LISTEN`：`--remote` 模式监听地址（默认 `127.0.0.1:18765`）。
-- `GEMGO_TRUST_PROXY_HEADERS`：仅在上述可信且会规范化请求头的本机代理场景下设为 `1`。
+- `GEMGO_TRUST_PROXY_HEADERS`：默认按直连 TCP 地址限流（仅监听回环地址）。仅当本机代理会覆盖或追加经验证的客户端地址到 `X-Forwarded-For` 最后一项且无法绕过代理时，才可设为 `1`；否则该请求头可能被伪造。
 - `GEMGO_PUBLIC_URL`：显式指定公网 HTTPS 地址（可选，不填则自动从请求头推导）。
 
 ## License

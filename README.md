@@ -45,12 +45,21 @@ flowchart LR
 
 ## Prerequisites
 
-- macOS and Go 1.22 or later to build from source. The core shell and background jobs need no external runtime or packages after installation.
-- Browser page reading additionally requires Node.js, `playwright-core` resolvable from the home directory (for example, install it there with `npm install playwright-core`), and Chrome running with a remote debugging port enabled. Set `GEMGO_CDP_PORT` if it differs from 8888.
+- **macOS (Apple Silicon or Intel)**. Zero runtime dependencies — no Node.js, no Python, no Playwright.
+- **Prebuilt binaries** are downloaded automatically from GitHub Releases by `install.sh` (with SHA-256 verification). Go 1.22+ is only needed if you choose to build from source.
+- For optional Chrome tab/page reading, simply launch Chrome with `--remote-debugging-port=9222` (or set `GEMGO_CDP_PORT`). GemGo talks directly to Chrome DevTools Protocol over pure Go standard-library HTTP & WebSocket.
 
 ## Quick Start
 
 ### 1. Local Mode (Gemini Desktop only — zero ports opened)
+
+One-line install (downloads prebuilt macOS binary, no Go required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash
+```
+
+Or build from source:
 
 ```bash
 git clone https://github.com/tronstudio/GemGo.git
@@ -66,8 +75,10 @@ In **Gemini Desktop → Settings → MCP Servers**, add a server named `gemgo` w
 ### 2. Local + Remote Mode (Gemini Desktop + Web / Mobile App)
 
 ```bash
-bash install.sh --remote
+curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash -s -- --remote
 ```
+
+*(Or `bash install.sh --remote` inside a cloned repo.)*
 
 Expose `127.0.0.1:18765` for free with **Tailscale Funnel** (permanent HTTPS URL, no server or domain needed):
 
@@ -90,14 +101,13 @@ Then:
 
 The daemon must be running in remote mode. Registered clients remain registered. At most 32 clients, 64 active authorization forms, and 16 concurrent jobs are allowed. Registration is limited to 10 requests per minute per peer; authorization and token requests are each limited to 30. Completed jobs and job logs older than seven days are removed at startup and hourly; the bridge log rotates above 5 MiB.
 
-The server only listens on loopback. By default rate limiting uses the TCP peer address, so requests through the same tunnel share a limit. To rate-limit by forwarded IP, set `GEMGO_TRUST_PROXY_HEADERS=1` only when the local proxy overwrites or appends a verified client address as the last `X-Forwarded-For` entry and cannot be bypassed. Otherwise the header can be spoofed.
 
 ## Configuration (Environment Variables)
 
 - `GEMGO_DEFAULT_CWD`: Default working directory for `run_shell` / `run_background` (defaults to `$HOME`).
-- `GEMGO_CDP_PORT`: Optional local Chrome DevTools Protocol port for browser tab listing/reading (defaults to `8888`).
+- `GEMGO_CDP_PORT`: Optional local Chrome DevTools Protocol port for browser tab listing/reading (defaults to `9222`).
 - `GEMGO_LISTEN`: Local HTTP bind address in `--remote` mode (defaults to `127.0.0.1:18765`).
-- `GEMGO_TRUST_PROXY_HEADERS`: Set to `1` only with a trusted, sanitizing local proxy as described above.
+- `GEMGO_TRUST_PROXY_HEADERS`: By default, rate limiting uses the TCP peer address (loopback). Set to `1` **only** when a local proxy overwrites or appends a verified client IP as the last `X-Forwarded-For` entry and cannot be bypassed; otherwise the header can be spoofed.
 - `GEMGO_PUBLIC_URL`: Explicit public HTTPS origin for OAuth metadata (optional; auto-detected from request host if omitted).
 
 ## License

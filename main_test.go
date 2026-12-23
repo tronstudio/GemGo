@@ -1,8 +1,15 @@
 package main
 
 import (
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,5 +105,131 @@ func TestCleanupHistory(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatalf("fresh file missing: %v", err)
+	}
+}
+
+func TestBrowserTabsAndReadPureGoCDP(t *testing.T) {
+	writeServerFrame := func(w io.Writer, fin bool, op byte, payload []byte) {
+		b0 := op
+		if fin {
+			b0 |= 0x80
+		}
+		var hdr []byte
+		hdr = append(hdr, b0)
+		n := len(payload)
+		if n < 126 {
+			hdr = append(hdr, byte(n))
+		} else {
+			hdr = append(hdr, 126, 0, 0)
+			binary.BigEndian.PutUint16(hdr[len(hdr)-2:], uint16(n))
+		}
+		_, _ = w.Write(hdr)
+		_, _ = w.Write(payload)
+	}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/json/version":
+			_, _ = w.Write([]byte(`{"Browser":"Chrome/153.0"}`))
+		case "/json/list":
+			wsURL := "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/devtools/page/1"
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"type": "service_worker", "title": "sw", "url": "chrome://sw"},
+				{"type": "page", "title": "GemGo Home", "url": "https://example.com/gemgo", "webSocketDebuggerUrl": wsURL},
+			})
+		case "/devtools/page/1":
+			key := r.Header.Get("Sec-WebSocket-Key")
+			sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+			accept := base64.StdEncoding.EncodeToString(sum[:])
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "no hijack", 500)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
+			_ = rw.Flush()
+			// Read client masked frame
+			var h [2]byte
+			if _, err := io.ReadFull(rw, h[:]); err != nil {
+				return
+			}
+			plen := int(h[1] & 0x7f)
+			if plen == 126 {
+				var ext [2]byte
+				_, _ = io.ReadFull(rw, ext[:])
+				plen = int(binary.BigEndian.Uint16(ext[:]))
+			}
+			var mask [4]byte
+			_, _ = io.ReadFull(rw, mask[:])
+			buf := make([]byte, plen)
+			_, _ = io.ReadFull(rw, buf)
+			// Send a Ping frame, an unrelated CDP event, then a fragmented response with Chinese runes
+			writeServerFrame(rw, true, 0x9, []byte("hi"))
+			writeServerFrame(rw, true, 0x1, []byte(`{"method":"Log.entryAdded","params":{}}`))
+			bodyText := strings.Repeat("中文测试", 125)
+			val, _ := json.Marshal(map[string]any{"title": "GemGo 标题", "url": "https://example.com/gemgo", "total_len": 800, "truncated": true, "body": bodyText})
+			respJSON, _ := json.Marshal(map[string]any{"id": 1, "result": map[string]any{"result": map[string]any{"value": string(val)}}})
+			mid := len(respJSON) / 2
+			writeServerFrame(rw, false, 0x1, respJSON[:mid])
+			writeServerFrame(rw, true, 0x0, respJSON[mid:])
+			_ = rw.Flush()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	t.Setenv("GEMGO_CDP_PORT", u.Port())
+
+	tabsOut, bad := browserTabs()
+	if bad || !strings.Contains(tabsOut, "tabs=1") || !strings.Contains(tabsOut, "GemGo Home") {
+		t.Fatalf("unexpected browserTabs output: bad=%v out=%s", bad, tabsOut)
+	}
+	readOut, bad := browserRead(map[string]any{"url_contains": "gemgo", "max_chars": 500})
+	if bad {
+		t.Fatalf("browserRead failed: %s", readOut)
+	}
+	if !strings.Contains(readOut, "TITLE: GemGo 标题") || !strings.Contains(readOut, "TEXT_LEN: 800") || !strings.Contains(readOut, "...(truncated)...") {
+		t.Fatalf("unexpected browserRead output: %s", readOut)
+	}
+}
+
+func TestCDPWSURLTrustBoundary(t *testing.T) {
+	t.Setenv("GEMGO_CDP_PORT", "9222")
+	for _, bad := range []string{
+		"ws://evil.example.com:9222/devtools/page/1",
+		"ws://127.0.0.1:8888/devtools/page/1",
+		"wss://127.0.0.1:9222/devtools/page/1",
+	} {
+		if _, err := validateCDPWSURL(bad); err == nil {
+			t.Fatalf("expected error for untrusted WS URL %q", bad)
+		}
+	}
+	if _, err := validateCDPWSURL("ws://127.0.0.1:9222/devtools/page/1"); err != nil {
+		t.Fatalf("expected valid loopback WS URL, got %v", err)
+	}
+}
+
+func TestCDPHandshakeAndFrameBounds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, _ := w.(http.Hijacker)
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// Missing Upgrade/Connection headers on 101
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: invalid\r\n\r\n")
+		_ = rw.Flush()
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	t.Setenv("GEMGO_CDP_PORT", u.Port())
+	if _, err := cdpEval("ws://127.0.0.1:"+u.Port()+"/ws", "1"); err == nil {
+		t.Fatal("expected handshake failure for missing Upgrade header")
 	}
 }

@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -113,13 +115,14 @@ func defCWD() string {
 	}
 	return home
 }
-func cdp() string {
-	p := os.Getenv("GEMGO_CDP_PORT")
+func cdpPort() string {
+	p := strings.TrimSpace(os.Getenv("GEMGO_CDP_PORT"))
 	if p == "" {
-		p = "8888"
+		return "9222"
 	}
-	return "http://127.0.0.1:" + p
+	return p
 }
+func cdp() string { return "http://127.0.0.1:" + cdpPort() }
 
 type rpc struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -315,26 +318,22 @@ func status(id string, lines, chars int) (string, bool) {
 	}
 	return "未找到任务 " + id, false
 }
-func browserTabs() (string, bool) {
+func cdpGet(path string, v any) error {
 	cl := http.Client{Timeout: 3 * time.Second}
-	get := func(path string, v any) error {
-		r, e := cl.Get(cdp() + path)
-		if e != nil {
-			return e
-		}
-		defer r.Body.Close()
-		if r.StatusCode != 200 {
-			return fmt.Errorf("HTTP %d", r.StatusCode)
-		}
-		return json.NewDecoder(r.Body).Decode(v)
+	r, e := cl.Get(cdp() + path)
+	if e != nil {
+		return e
 	}
-	var v map[string]any
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return fmt.Errorf("HTTP %d", r.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(r.Body, 2*1024*1024)).Decode(v)
+}
+func cdpPages() ([]map[string]any, error) {
 	var tabs []map[string]any
-	if e := get("/json/version", &v); e != nil {
-		return "cdp_browser=unreachable error=" + e.Error(), true
-	}
-	if e := get("/json/list", &tabs); e != nil {
-		return e.Error(), true
+	if e := cdpGet("/json/list", &tabs); e != nil {
+		return nil, e
 	}
 	var pages []map[string]any
 	for _, t := range tabs {
@@ -342,40 +341,307 @@ func browserTabs() (string, bool) {
 			pages = append(pages, t)
 		}
 	}
+	return pages, nil
+}
+func browserTabs() (string, bool) {
+	var v map[string]any
+	if e := cdpGet("/json/version", &v); e != nil {
+		return "cdp_browser=unreachable error=" + e.Error(), true
+	}
+	pages, e := cdpPages()
+	if e != nil {
+		return e.Error(), true
+	}
 	out := []string{fmt.Sprintf("cdp_browser=online browser=%v tabs=%d", v["Browser"], len(pages))}
 	for i, t := range pages {
 		out = append(out, fmt.Sprintf("[%d] %v | %v", i, t["title"], t["url"]))
 	}
 	return strings.Join(out, "\n"), false
 }
-func browserRead(a map[string]any) (string, bool) {
-	const script = `const {createRequire}=require('node:module');
-const {chromium}=require('playwright-core');
-(async()=>{const browser=await chromium.connectOverCDP(process.env.CDP_BASE,{timeout:8000}); try {const ctx=browser.contexts()[0]; const pages=ctx?ctx.pages():[]; if(!pages.length){console.log('cdp_browser: 当前没有打开的标签页。');return}; const sub=process.env.TARGET_SUB.trim().toLowerCase(), idx=Number(process.env.TARGET_IDX), cap=Number(process.env.MAX_CHARS); const target=sub?pages.find(p=>p.url().toLowerCase().includes(sub)):pages[idx>=0&&idx<pages.length?idx:0]; if(!target){console.log('未找到匹配标签页。');pages.forEach((p,i)=>console.log('['+i+'] '+p.url()));return}; const title=await target.title().catch(()=>''), body=await target.evaluate(()=> (document.body?.innerText||'').trim()); console.log('TITLE: '+title+'\nURL: '+target.url()+'\nTEXT_LEN: '+body.length+'\n--- BODY ---\n'+(body.length>cap?body.slice(0,cap)+'\n...(truncated)...':body)); } finally {await browser.close()} })().catch(e=>{console.error(e);process.exitCode=1});`
-	c := exec.Command("/bin/bash", "-lc", `exec node -e "$BRIDGE_SCRIPT"`)
-	c.Dir = home
-	c.Env = append(os.Environ(), "CDP_BASE="+cdp(), "TARGET_SUB="+strArg(a, "url_contains", ""), fmt.Sprintf("TARGET_IDX=%d", intArg(a, "tab_index", -1)), fmt.Sprintf("MAX_CHARS=%d", max(500, min(30000, intArg(a, "max_chars", 8000)))), "BRIDGE_SCRIPT="+script)
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var output strings.Builder
-	c.Stdout = &output
-	c.Stderr = &output
-	if e := c.Start(); e != nil {
-		return e.Error(), true
+func wsWriteFrame(w io.Writer, opcode byte, payload []byte) error {
+	var hdr []byte
+	hdr = append(hdr, 0x80|opcode)
+	n := len(payload)
+	switch {
+	case n < 126:
+		hdr = append(hdr, 0x80|byte(n))
+	case n <= 65535:
+		hdr = append(hdr, 0x80|126, 0, 0)
+		binary.BigEndian.PutUint16(hdr[len(hdr)-2:], uint16(n))
+	default:
+		hdr = append(hdr, 0x80|127, 0, 0, 0, 0, 0, 0, 0, 0)
+		binary.BigEndian.PutUint64(hdr[len(hdr)-8:], uint64(n))
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- c.Wait() }()
-	timer := time.NewTimer(15 * time.Second)
-	defer timer.Stop()
-	select {
-	case e := <-exited:
-		if e != nil {
-			return output.String() + "\n" + e.Error(), true
+	var mask [4]byte
+	if _, e := rand.Read(mask[:]); e != nil {
+		return e
+	}
+	hdr = append(hdr, mask[:]...)
+	masked := make([]byte, n)
+	for i := range payload {
+		masked[i] = payload[i] ^ mask[i%4]
+	}
+	if _, e := w.Write(hdr); e != nil {
+		return e
+	}
+	if n > 0 {
+		if _, e := w.Write(masked); e != nil {
+			return e
 		}
-		return output.String(), false
-	case <-timer.C:
-		terminateGroup(c.Process.Pid, exited)
-		return output.String() + "\n读取浏览器超时", true
 	}
+	return nil
+}
+func wsReadText(rw *bufio.ReadWriter, maxBytes int) ([]byte, error) {
+	var msg []byte
+	inFrag := false
+	for {
+		var h [2]byte
+		if _, e := io.ReadFull(rw, h[:]); e != nil {
+			return nil, e
+		}
+		if h[0]&0x70 != 0 {
+			return nil, errors.New("unexpected websocket RSV bits")
+		}
+		fin := h[0]&0x80 != 0
+		op := h[0] & 0x0f
+		masked := h[1]&0x80 != 0
+		plen := int64(h[1] & 0x7f)
+		switch plen {
+		case 126:
+			var ext [2]byte
+			if _, e := io.ReadFull(rw, ext[:]); e != nil {
+				return nil, e
+			}
+			plen = int64(binary.BigEndian.Uint16(ext[:]))
+		case 127:
+			var ext [8]byte
+			if _, e := io.ReadFull(rw, ext[:]); e != nil {
+				return nil, e
+			}
+			plen = int64(binary.BigEndian.Uint64(ext[:]))
+		}
+		if op >= 0x8 && (!fin || plen > 125) {
+			return nil, errors.New("invalid websocket control frame")
+		}
+		if plen < 0 || int64(len(msg))+plen > int64(maxBytes) {
+			return nil, errors.New("websocket frame exceeds limit")
+		}
+		var mask [4]byte
+		if masked {
+			if _, e := io.ReadFull(rw, mask[:]); e != nil {
+				return nil, e
+			}
+		}
+		buf := make([]byte, plen)
+		if _, e := io.ReadFull(rw, buf); e != nil {
+			return nil, e
+		}
+		if masked {
+			for i := range buf {
+				buf[i] ^= mask[i%4]
+			}
+		}
+		switch op {
+		case 0x8:
+			return nil, io.EOF
+		case 0x9:
+			_ = wsWriteFrame(rw, 0xA, buf)
+			_ = rw.Flush()
+			continue
+		case 0xA:
+			continue
+		case 0x1:
+			if inFrag {
+				return nil, errors.New("unexpected text frame during fragmentation")
+			}
+			msg = append(msg, buf...)
+			if fin {
+				return msg, nil
+			}
+			inFrag = true
+		case 0x0:
+			if !inFrag {
+				return nil, errors.New("unexpected continuation frame")
+			}
+			msg = append(msg, buf...)
+			if fin {
+				return msg, nil
+			}
+		default:
+			return nil, fmt.Errorf("unexpected websocket opcode %d", op)
+		}
+	}
+}
+func validateCDPWSURL(wsURL string) (*url.URL, error) {
+	u, e := url.Parse(wsURL)
+	if e != nil {
+		return nil, e
+	}
+	if u.Scheme != "ws" {
+		return nil, fmt.Errorf("unsupported websocket scheme %q", u.Scheme)
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return nil, fmt.Errorf("refusing non-loopback CDP host %q", host)
+	}
+	if u.Port() != cdpPort() {
+		return nil, fmt.Errorf("refusing unexpected CDP port %q (expected %s)", u.Port(), cdpPort())
+	}
+	return u, nil
+}
+func cdpEval(wsURL, expr string) (string, error) {
+	u, e := validateCDPWSURL(wsURL)
+	if e != nil {
+		return "", e
+	}
+	conn, e := net.DialTimeout("tcp", net.JoinHostPort(u.Hostname(), u.Port()), 5*time.Second)
+	if e != nil {
+		return "", e
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	var keyBytes [16]byte
+	if _, e := rand.Read(keyBytes[:]); e != nil {
+		return "", e
+	}
+	secKey := base64.StdEncoding.EncodeToString(keyBytes[:])
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", u.RequestURI(), u.Host, secKey)
+	if _, e := io.WriteString(conn, req); e != nil {
+		return "", e
+	}
+	rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
+	resp, e := http.ReadResponse(rw.Reader, nil)
+	if e != nil {
+		return "", e
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return "", fmt.Errorf("websocket upgrade HTTP %d", resp.StatusCode)
+	}
+	if !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") || !strings.Contains(strings.ToLower(resp.Header.Get("Connection")), "upgrade") {
+		return "", errors.New("missing websocket upgrade headers")
+	}
+	sum := sha1.Sum([]byte(secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	if resp.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) {
+		return "", errors.New("invalid websocket accept key")
+	}
+	payload, e := json.Marshal(map[string]any{
+		"id":     1,
+		"method": "Runtime.evaluate",
+		"params": map[string]any{
+			"expression":    expr,
+			"returnByValue": true,
+			"awaitPromise":  false,
+		},
+	})
+	if e != nil {
+		return "", e
+	}
+	if e := wsWriteFrame(rw, 0x1, payload); e != nil {
+		return "", e
+	}
+	if e := rw.Flush(); e != nil {
+		return "", e
+	}
+	defer func() {
+		_ = wsWriteFrame(rw, 0x8, nil)
+		_ = rw.Flush()
+	}()
+	for {
+		raw, e := wsReadText(rw, 4*1024*1024)
+		if e != nil {
+			return "", e
+		}
+		var reply struct {
+			ID     int `json:"id"`
+			Result struct {
+				Result struct {
+					Value any `json:"value"`
+				} `json:"result"`
+				ExceptionDetails *struct {
+					Text string `json:"text"`
+				} `json:"exceptionDetails"`
+			} `json:"result"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(raw, &reply) != nil || reply.ID != 1 {
+			continue
+		}
+		if reply.Error != nil {
+			return "", errors.New(reply.Error.Message)
+		}
+		if reply.Result.ExceptionDetails != nil {
+			return "", errors.New(reply.Result.ExceptionDetails.Text)
+		}
+		if s, ok := reply.Result.Result.Value.(string); ok {
+			return s, nil
+		}
+		return "", errors.New("unexpected CDP evaluate result")
+	}
+}
+func browserRead(a map[string]any) (string, bool) {
+	pages, e := cdpPages()
+	if e != nil {
+		return "cdp_browser=unreachable error=" + e.Error(), true
+	}
+	if len(pages) == 0 {
+		return "cdp_browser: no open tabs.", false
+	}
+	sub := strings.ToLower(strings.TrimSpace(strArg(a, "url_contains", "")))
+	idx := intArg(a, "tab_index", -1)
+	capChars := max(500, min(30000, intArg(a, "max_chars", 8000)))
+	var target map[string]any
+	if sub != "" {
+		for _, p := range pages {
+			if strings.Contains(strings.ToLower(fmt.Sprint(p["url"])), sub) {
+				target = p
+				break
+			}
+		}
+	} else {
+		if idx < 0 || idx >= len(pages) {
+			idx = 0
+		}
+		target = pages[idx]
+	}
+	if target == nil {
+		out := []string{"No matching tab found."}
+		for i, p := range pages {
+			out = append(out, fmt.Sprintf("[%d] %v", i, p["url"]))
+		}
+		return strings.Join(out, "\n"), false
+	}
+	wsURL, _ := target["webSocketDebuggerUrl"].(string)
+	if wsURL == "" {
+		return "target tab has no webSocketDebuggerUrl (may be attached to another debugger)", true
+	}
+	expr := fmt.Sprintf(`(()=>{const raw=(document.body&&document.body.innerText?document.body.innerText:'').trim();const chars=Array.from(raw);const cap=%d;const truncated=chars.length>cap;return JSON.stringify({title:document.title||'',url:location.href||'',total_len:chars.length,truncated,body:truncated?chars.slice(0,cap).join(''):raw});})()`, capChars)
+	raw, e := cdpEval(wsURL, expr)
+	if e != nil {
+		return "failed to read browser tab: " + e.Error(), true
+	}
+	var page struct {
+		Title     string `json:"title"`
+		URL       string `json:"url"`
+		TotalLen  int    `json:"total_len"`
+		Truncated bool   `json:"truncated"`
+		Body      string `json:"body"`
+	}
+	if e := json.Unmarshal([]byte(raw), &page); e != nil {
+		return "failed to parse page result: " + e.Error(), true
+	}
+	if page.Title == "" {
+		page.Title = fmt.Sprint(target["title"])
+	}
+	if page.URL == "" {
+		page.URL = fmt.Sprint(target["url"])
+	}
+	bodyOut := page.Body
+	if page.Truncated {
+		bodyOut += "\n...(truncated)..."
+	}
+	return fmt.Sprintf("TITLE: %s\nURL: %s\nTEXT_LEN: %d\n--- BODY ---\n%s", page.Title, page.URL, page.TotalLen, bodyOut), false
 }
 func validID(s string) bool {
 	return s != "" && !strings.ContainsAny(s, "/\\") && s != "." && s != ".."
@@ -443,21 +709,21 @@ func defs() []any {
 		return m
 	}
 	command := func() map[string]any {
-		return map[string]any{"command": prop("string", "要执行的命令", nil), "cwd": prop("string", "工作目录", defCWD())}
+		return map[string]any{"command": prop("string", "Shell command to execute", nil), "cwd": prop("string", "Working directory", defCWD())}
 	}
 	sh := command()
-	sh["wait_seconds"] = prop("integer", "同步等待秒数，上限 18 秒", 18)
+	sh["wait_seconds"] = prop("integer", "Max synchronous wait seconds (1-18); longer commands continue in background", 18)
 	bg := command()
-	bg["max_seconds"] = prop("integer", "任务最长运行秒数，最少 60 秒", 1800)
+	bg["max_seconds"] = prop("integer", "Max runtime in seconds (minimum 60)", 1800)
 	defs := []definition{
-		{"run_shell", "【首选本机非沙箱终端】执行本机 Shell、Node 或 Python 命令；短命令返回输出，超过等待时间则继续后台运行并返回任务编号。", sh, []string{"command"}},
-		{"run_background", "立即在后台启动长耗时命令，返回任务编号供查询或取消。", bg, []string{"command"}},
-		{"job_status", "查看后台任务的运行状态、退出码及最近输出日志。", map[string]any{"job_id": prop("string", "任务编号", nil), "tail_lines": prop("integer", "最多返回的日志行数", 80), "max_chars": prop("integer", "最多返回的日志字符数", 12000)}, []string{"job_id"}},
-		{"list_jobs", "按创建时间从新到旧列出运行中、排队中和已完成的任务。", map[string]any{"limit": prop("integer", "返回数量，范围 1 至 50", 10)}, nil},
-		{"job_cancel", "取消运行中或等待中的后台任务及其子进程。", map[string]any{"job_id": prop("string", "任务编号", nil)}, []string{"job_id"}},
-		{"cdp_browser_tabs", "检查共享 Chrome 浏览器状态并列出网页标签页的编号、标题和网址，不切换前台。", map[string]any{}, nil},
-		{"cdp_browser_read", "读取共享 Chrome 标签页的标题、网址和正文；可按网址子串或标签序号定位，默认读取第一个标签页。", map[string]any{"url_contains": prop("string", "网址子串，不区分大小写，优先于标签序号", ""), "tab_index": prop("integer", "标签序号，默认第一个", -1), "max_chars": prop("integer", "正文字符上限，范围 500 至 30000", 8000)}, nil},
-		{"runner_health", "检查本机后台执行守护进程是否在线。", map[string]any{}, nil},
+		{"run_shell", "Run a local macOS shell, Node, or Python command outside the sandbox. Returns output directly if finished within wait_seconds; otherwise continues in the background and returns a job_id.", sh, []string{"command"}},
+		{"run_background", "Start a long-running local command immediately in the background and return a job_id.", bg, []string{"command"}},
+		{"job_status", "Check status, exit code, and recent log output of a background job.", map[string]any{"job_id": prop("string", "Background job ID", nil), "tail_lines": prop("integer", "Max trailing log lines to return", 80), "max_chars": prop("integer", "Max log characters to return", 12000)}, []string{"job_id"}},
+		{"list_jobs", "List running, pending, and completed background jobs from newest to oldest.", map[string]any{"limit": prop("integer", "Max jobs to return (1-50)", 10)}, nil},
+		{"job_cancel", "Cancel a running or pending background job and its process group.", map[string]any{"job_id": prop("string", "Background job ID", nil)}, []string{"job_id"}},
+		{"cdp_browser_tabs", "Check local Chrome CDP status and list open page tabs (index, title, URL) without stealing focus.", map[string]any{}, nil},
+		{"cdp_browser_read", "Read title, URL, and text content of a local Chrome tab via CDP. Matches by url_contains first, else tab_index (default 0).", map[string]any{"url_contains": prop("string", "Case-insensitive URL substring (takes priority over tab_index)", ""), "tab_index": prop("integer", "Tab index from cdp_browser_tabs (default 0)", -1), "max_chars": prop("integer", "Max text characters to return (500-30000)", 8000)}, nil},
+		{"runner_health", "Check whether the local GemGo background daemon is online.", map[string]any{}, nil},
 	}
 	out := []any{}
 	for _, d := range defs {
