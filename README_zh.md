@@ -58,10 +58,17 @@ flowchart LR
 
 ### 1. 纯本地模式（仅 Gemini Desktop，不监听任何端口）
 
-一行安装（自动下载 macOS 预编译二进制，无需安装 Go）：
+**方式 A：一行安装**（自动下载预编译二进制 + 配置 LaunchAgent + 预热 TCC 权限，无需安装 Go）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash
+```
+
+**方式 B：Homebrew 安装**：
+
+```bash
+brew install tronstudio/tap/gemgo
+brew services start gemgo
 ```
 
 或从源码编译安装：

@@ -58,10 +58,17 @@ flowchart LR
 
 ### 1. Local Mode (Gemini Desktop only — zero ports opened)
 
-One-line install (downloads prebuilt macOS binary, no Go required):
+**Option A — One-line install** (downloads prebuilt macOS binary + LaunchAgent + TCC warmup, no Go required):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tronstudio/GemGo/main/install.sh | bash
+```
+
+**Option B — Homebrew**:
+
+```bash
+brew install tronstudio/tap/gemgo
+brew services start gemgo
 ```
 
 Or build from source:
