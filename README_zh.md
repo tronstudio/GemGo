@@ -48,7 +48,7 @@ flowchart LR
 ### 1. 纯本地模式（仅 Gemini Desktop，不监听任何端口）
 
 ```bash
-git clone https://github.com/MioMath/GemGo.git
+git clone https://github.com/tronstudio/GemGo.git
 cd GemGo
 bash install.sh
 ```

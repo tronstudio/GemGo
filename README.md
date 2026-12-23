@@ -48,7 +48,7 @@ flowchart LR
 ### 1. Local Mode (Gemini Desktop only — zero ports opened)
 
 ```bash
-git clone https://github.com/MioMath/GemGo.git
+git clone https://github.com/tronstudio/GemGo.git
 cd GemGo
 bash install.sh
 ```

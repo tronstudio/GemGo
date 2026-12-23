@@ -1,3 +1,3 @@
-module github.com/MioMath/GemGo
+module github.com/tronstudio/GemGo
 
 go 1.22
