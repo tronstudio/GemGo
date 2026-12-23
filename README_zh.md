@@ -1,8 +1,13 @@
-# GemGo — macOS Gemini Desktop 与远程 MCP
+# GemGo — 面向 Gemini 桌面端、网页版与手机 App 的 macOS MCP 服务器
+
+[![Release](https://img.shields.io/github/v/release/tronstudio/GemGo?style=flat-square&color=0969da)](https://github.com/tronstudio/GemGo/releases)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-black?style=flat-square&logo=apple)](https://github.com/tronstudio/GemGo/releases)
+[![Go](https://img.shields.io/badge/Go-1.22%2B%20%E9%9B%B6%E4%BE%9D%E8%B5%96-00ADD8?style=flat-square&logo=go)](go.mod)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 [English](README.md) | **简体中文**
 
-**Gemini Desktop MCP 与 Gemini Web/Mobile Remote MCP**，专为 macOS sandbox 设计。零依赖 Go 单文件运行本地 Shell 和后台任务，并通过 OAuth 2.1 与 Tailscale Funnel 提供远程访问。
+零依赖单文件 **macOS Gemini MCP 服务器**：让你在 **Gemini Desktop**、**Gemini 网页版**和**手机 Gemini App**（通过自定义连接器 + OAuth 2.1 + Tailscale Funnel）里直接执行本机终端命令、管理后台长任务并读取本地 Chrome 网页正文，彻底解决 macOS 沙盒拦截、`npx`/`uvx` 报错和 30 秒超时断连。
 
 ## 为什么做 GemGo？
 

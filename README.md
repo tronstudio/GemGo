@@ -1,8 +1,13 @@
-# GemGo — Gemini Desktop & Remote MCP for macOS
+# GemGo — macOS MCP Server for Gemini Desktop, Web & Mobile
+
+[![Release](https://img.shields.io/github/v/release/tronstudio/GemGo?style=flat-square&color=0969da)](https://github.com/tronstudio/GemGo/releases)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-black?style=flat-square&logo=apple)](https://github.com/tronstudio/GemGo/releases)
+[![Go](https://img.shields.io/badge/Go-1.22%2B%20Zero%20Deps-00ADD8?style=flat-square&logo=go)](go.mod)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 **English** | [简体中文](README_zh.md)
 
-**Gemini Desktop MCP and Gemini Web/Mobile Remote MCP**, designed for the macOS sandbox. A zero-dependency Go single binary connects local shell and background jobs, with OAuth 2.1 and Tailscale Funnel for remote access.
+A zero-dependency, single-binary **Gemini MCP server for macOS** that lets you **run local shell commands, background jobs, and Chrome CDP page reads** directly from **Gemini Desktop**, **Gemini Web**, and the **Gemini Mobile App** (via Gemini Custom Connectors, OAuth 2.1, and Tailscale Funnel). Built to fix macOS sandbox blocks, `npx`/`uvx` failures, and 30s MCP timeouts.
 
 ## Why GemGo?
 
