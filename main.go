@@ -44,6 +44,20 @@ func logf(f string, a ...any) {
 	logMu.Lock()
 	defer logMu.Unlock()
 	p := filepath.Join(d, "bridge.log")
+	lock, err := os.OpenFile(filepath.Join(d, ".bridge.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return
+	}
+	defer lock.Close()
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX) != nil {
+		return
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	if st, err := os.Stat(p); err == nil && st.Size() > 5*1024*1024 {
+		if err := os.Rename(p, p+".1"); err != nil {
+			return
+		}
+	}
 	x, _ := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if x != nil {
 		fmt.Fprintf(x, time.Now().Format(time.RFC3339Nano)+" "+f+"\n", a...)
@@ -161,6 +175,8 @@ func tool(name string, a map[string]any) (string, bool) {
 var jobMu sync.Mutex
 var completions = map[string]chan struct{}{}
 var cancellations = map[string]chan struct{}{}
+var jobSlots = make(chan struct{}, 16)
+var errJobLimit = errors.New("并发任务已达上限（16）")
 
 func daemonTool(name string, a map[string]any) (string, bool) {
 	if a == nil {
@@ -377,6 +393,9 @@ func submit(command, cwd string, mx int) (string, error) {
 	spec := map[string]any{"job_id": id, "command": command, "cwd": cwd, "max_seconds": mx, "created_at": float64(now.UnixNano()) / 1e9}
 	jobMu.Lock()
 	defer jobMu.Unlock()
+	if len(completions) >= 16 {
+		return "", errJobLimit
+	}
 	if e := atomicJSON(filepath.Join(dir("pending"), id+".json"), spec); e != nil {
 		return "", e
 	}
@@ -523,6 +542,8 @@ func stdio() {
 	}
 }
 func runJob(spec map[string]any) {
+	jobSlots <- struct{}{}
+	defer func() { <-jobSlots }()
 	id := strArg(spec, "job_id", "")
 	cmd := strArg(spec, "command", "")
 	cwd := strArg(spec, "cwd", home)
@@ -614,6 +635,33 @@ func terminateGroup(pid int, exited <-chan error) {
 		<-exited
 	}
 }
+func cleanupHistory() {
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	jobMu.Lock()
+	defer jobMu.Unlock()
+	for _, name := range []string{"done", "logs"} {
+		for _, entry := range mustRead(dir(name)) {
+			if entry.IsDir() {
+				continue
+			}
+			id := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
+			if _, active := completions[id]; active {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(dir("running"), id+".json")); err == nil {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(dir("pending"), id+".json")); err == nil {
+				continue
+			}
+			if info, err := entry.Info(); err == nil && info.ModTime().Before(cutoff) {
+				if err := os.Remove(filepath.Join(dir(name), entry.Name())); err != nil {
+					logf("history cleanup: %v", err)
+				}
+			}
+		}
+	}
+}
 func daemon(remote bool, listen, publicURL string) {
 	ensure()
 	_ = os.MkdirAll(base, 0700)
@@ -633,6 +681,14 @@ func daemon(remote bool, listen, publicURL string) {
 		os.Exit(1)
 	}
 	defer os.Remove(socketPath)
+	cleanupHistory()
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			cleanupHistory()
+		}
+	}()
 	// Recover persisted work before accepting requests.
 	for _, entry := range mustRead(dir("running")) {
 		if !strings.HasSuffix(entry.Name(), ".json") {
@@ -667,8 +723,10 @@ func daemon(remote bool, listen, publicURL string) {
 		if !validID(id) {
 			continue
 		}
+		jobMu.Lock()
 		completions[id] = make(chan struct{})
 		cancellations[id] = make(chan struct{})
+		jobMu.Unlock()
 		go runJob(spec)
 	}
 	if remote {
@@ -697,6 +755,8 @@ func daemon(remote bool, listen, publicURL string) {
 			var failed bool
 			if req.Name == "__pair" {
 				text, failed = makePair()
+			} else if req.Name == "__tokens" || req.Name == "__revoke_all" {
+				text, failed = manageTokens(req.Name == "__revoke_all")
 			} else {
 				text, failed = daemonTool(req.Name, req.Args)
 			}
@@ -706,8 +766,9 @@ func daemon(remote bool, listen, publicURL string) {
 }
 func mustRead(p string) []os.DirEntry { x, _ := os.ReadDir(p); return x }
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "pair" {
-		s, bad := tool("__pair", nil)
+	if len(os.Args) > 1 && (os.Args[1] == "pair" || os.Args[1] == "tokens" || os.Args[1] == "revoke-all") {
+		name := map[string]string{"pair": "__pair", "tokens": "__tokens", "revoke-all": "__revoke_all"}[os.Args[1]]
+		s, bad := tool(name, nil)
 		if bad {
 			fmt.Fprintln(os.Stderr, s)
 			os.Exit(1)
@@ -796,6 +857,40 @@ func loadOAuth() error {
 	oauthState = d
 	return nil
 }
+func manageTokens(revoke bool) (string, bool) {
+	oauthMu.Lock()
+	defer oauthMu.Unlock()
+	if !remoteEnabled {
+		return "远程模式未启用", true
+	}
+	if revoke {
+		old := oauthState.Tokens
+		oauthState.Tokens = map[string]oauthToken{}
+		if err := saveOAuth(); err != nil {
+			oauthState.Tokens = old
+			return "保存失败: " + err.Error(), true
+		}
+		return "已撤销所有远程令牌", false
+	}
+	counts := map[string]int{}
+	for _, t := range oauthState.Tokens {
+		if t.Exp > time.Now().Unix() {
+			counts[t.Client]++
+		}
+	}
+	ids := make([]string, 0, len(counts))
+	total := 0
+	for id, n := range counts {
+		ids = append(ids, id)
+		total += n
+	}
+	sort.Strings(ids)
+	lines := []string{fmt.Sprintf("活跃令牌总数: %d（含访问令牌与刷新令牌）", total)}
+	for _, id := range ids {
+		lines = append(lines, fmt.Sprintf("%s (%s): %d", oauthState.Clients[id].Name, id, counts[id]))
+	}
+	return strings.Join(lines, "\n"), false
+}
 func makePair() (string, bool) {
 	oauthMu.Lock()
 	defer oauthMu.Unlock()
@@ -876,7 +971,59 @@ func startRemote(addr, public string) error {
 	}()
 	return nil
 }
+
+var rateMu sync.Mutex
+var rateRequests = map[string][]time.Time{}
+
+func allowRequest(r *http.Request) bool {
+	limits := map[string]int{"/register": 10, "/authorize": 30, "/token": 30}
+	limit, ok := limits[r.URL.Path]
+	if !ok {
+		return true
+	}
+	// The listener accepts loopback only. Forwarded headers are untrusted, so all
+	// tunnel traffic shares the proxy's peer address instead of trusting spoofed IPs.
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	if os.Getenv("GEMGO_TRUST_PROXY_HEADERS") == "1" {
+		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		if forwarded := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); forwarded != nil {
+			ip = forwarded.String()
+		}
+	}
+	now := time.Now()
+	cutoff := now.Add(-time.Minute)
+	key := ip + "|" + r.URL.Path
+	rateMu.Lock()
+	defer rateMu.Unlock()
+	for k, stamps := range rateRequests {
+		i := 0
+		for i < len(stamps) && !stamps[i].After(cutoff) {
+			i++
+		}
+		if i == len(stamps) {
+			delete(rateRequests, k)
+		} else {
+			rateRequests[k] = stamps[i:]
+		}
+	}
+	if len(rateRequests) >= 4096 && len(rateRequests[key]) == 0 {
+		return false
+	}
+	if len(rateRequests[key]) >= limit {
+		return false
+	}
+	rateRequests[key] = append(rateRequests[key], now)
+	return true
+}
 func remoteHandler(w http.ResponseWriter, r *http.Request) {
+	if !allowRequest(r) {
+		w.Header().Set("Retry-After", "60")
+		oauthError(w, 429, "rate_limit_exceeded")
+		return
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
@@ -953,6 +1100,11 @@ func register(w http.ResponseWriter, r *http.Request) {
 		c.Secret = digest(secret)
 	}
 	oauthMu.Lock()
+	if len(oauthState.Clients) >= 32 {
+		oauthMu.Unlock()
+		oauthError(w, 429, "client_limit_exceeded")
+		return
+	}
 	oauthState.Clients[id] = c
 	e := saveOAuth()
 	if e != nil {
@@ -1009,6 +1161,10 @@ func authorize(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()
 		if !validAuth(v) {
 			http.Error(w, "无效的授权请求", 400)
+			return
+		}
+		if len(forms) >= 64 {
+			oauthError(w, 429, "authorization_limit_exceeded")
 			return
 		}
 		session := randomString(32)
@@ -1212,6 +1368,11 @@ func mcpHTTP(w http.ResponseWriter, r *http.Request, base string) {
 			result["error"] = map[string]any{"code": -32602, "message": "Invalid params"}
 		} else {
 			s, b := daemonTool(p.Name, p.Arguments)
+			if b && s == errJobLimit.Error() {
+				w.Header().Set("Retry-After", "1")
+				writeJSON(w, 429, map[string]any{"jsonrpc": "2.0", "id": q.ID, "error": map[string]any{"code": -32000, "message": s}})
+				return
+			}
 			result["result"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": s}}, "isError": b}
 		}
 	default:

@@ -1,8 +1,8 @@
-# GemGo
+# GemGo — macOS Gemini Desktop 与远程 MCP
 
 [English](README.md) | **简体中文**
 
-**专为 macOS 版 Gemini 打造的零依赖 Go 单文件 MCP 桥与后台守护进程** —— 同时支持 **本地 Gemini Desktop（Unix Socket 毫秒直连）** 与 **远程 Gemini 网页版 / 手机 App（`--remote` OAuth 2.1 + Tailscale Funnel / Cloudflare Tunnel）**。
+**Gemini Desktop MCP 与 Gemini Web/Mobile Remote MCP**，专为 macOS sandbox 设计。零依赖 Go 单文件运行本地 Shell 和后台任务，并通过 OAuth 2.1 与 Tailscale Funnel 提供远程访问。
 
 ## 为什么做 GemGo？
 
@@ -43,6 +43,11 @@ flowchart LR
 - **可选远程模式（`--remote`）**：内置极简 Streamable HTTP `/mcp` + OAuth 2.1（DCR + PKCE S256 + 10 分钟一次性配对码 + Token 摘要落盘）。配合免费 **Tailscale Funnel**，**0 元、无需服务器、无需买域名**即可在手机 Gemini App 里 `@` 本机。
 - **安装期 TCC 权限预热**：`install.sh` 装完时主动访问一次桌面/文稿/下载目录，趁你在电脑前一次性点掉 macOS 授权弹窗，避免出门手机远程调用时卡权限。
 
+## 前置条件
+
+- 从源码编译需要 macOS 和 Go 1.22 或更新版本。安装后，核心 Shell 和后台任务不需要额外运行时或软件包。
+- 浏览器正文读取还需要 Node.js、可从用户主目录解析的 `playwright-core`（例如在主目录执行 `npm install playwright-core`），以及已开启远程调试端口的 Chrome。默认端口为 8888，可用 `GEMGO_CDP_PORT` 修改。
+
 ## 快速开始
 
 ### 1. 纯本地模式（仅 Gemini Desktop，不监听任何端口）
@@ -76,11 +81,23 @@ tailscale funnel --bg 18765
 2. 在 Mac 终端运行 `~/.gemgo/gemgo pair` 获取 10 分钟一次性配对码（`XXXX-XXXX`）。
 3. 在弹出的授权页输入配对码确认，新开对话输入 `@gemgo` 即可在手机上遥控 Mac！
 
+### 管理远程授权
+
+```bash
+~/.gemgo/gemgo tokens      # 按客户端统计活跃的访问令牌和刷新令牌
+~/.gemgo/gemgo revoke-all  # 立即撤销全部远程令牌并保存
+```
+
+守护进程须以远程模式运行；撤销令牌不会删除已注册客户端。系统最多允许 32 个客户端、64 个活跃授权表单和 16 个并发任务；注册每来源每分钟最多 10 次，授权和令牌请求各最多 30 次。超过 7 天的已完成任务和日志在启动时及每小时清理，桥接日志超过 5 MiB 时轮转。
+
+服务只监听本机回环地址。默认按直接连接的地址限流，同一隧道的请求共享额度。仅当本机代理会覆盖或追加经过验证的客户端地址到 `X-Forwarded-For` 最后一项且无法绕过代理时，才可设置 `GEMGO_TRUST_PROXY_HEADERS=1` 按转发地址限流；否则该请求头可能被伪造。
+
 ## 环境变量配置
 
 - `GEMGO_DEFAULT_CWD`：默认工作目录（默认为当前用户的 `$HOME`）。
 - `GEMGO_CDP_PORT`：可选的本机 Chrome CDP 端口（默认 `8888`）。
 - `GEMGO_LISTEN`：`--remote` 模式监听地址（默认 `127.0.0.1:18765`）。
+- `GEMGO_TRUST_PROXY_HEADERS`：仅在上述可信且会规范化请求头的本机代理场景下设为 `1`。
 - `GEMGO_PUBLIC_URL`：显式指定公网 HTTPS 地址（可选，不填则自动从请求头推导）。
 
 ## License
