@@ -7,6 +7,8 @@
 
 **English** | [简体中文](README_zh.md)
 
+![GemGo — Turn your Gemini into 10× Antigravity](docs/assets/hero.png)
+
 A zero-dependency, single-binary **Gemini MCP server for macOS** that lets you **run local shell commands, background jobs, and Chrome CDP page reads** directly from **Gemini Desktop**, **Gemini Web**, and the **Gemini Mobile App** (via Gemini Custom Connectors, OAuth 2.1, and Tailscale Funnel). Built to fix macOS sandbox blocks, `npx`/`uvx` failures, and 30s MCP timeouts.
 
 ## Why GemGo?
@@ -20,6 +22,11 @@ Most MCP servers on GitHub are built for Claude Desktop using Node.js (`npx`) or
 **GemGo solves all of these with one ~6 MB static Go binary (pure standard library, zero external dependencies).**
 
 ## Architecture
+
+![GemGo — Control your Mac from your phone](docs/assets/remote-flow.png)
+
+<details>
+<summary>View detailed technical architecture (Mermaid diagram)</summary>
 
 ```mermaid
 flowchart LR
@@ -39,7 +46,11 @@ flowchart LR
     end
 ```
 
+</details>
+
 ## Key Features
+
+![GemGo — 10× Quota, 15ms Local & Real HTTP MCP](docs/assets/highlights.png)
 
 - **Single Binary, Dual Mode**: One `CGO_ENABLED=0` Go binary acts as both the lightweight `stdio` bridge and the `LaunchAgent` background daemon (`--daemon`).
 - **Zero Polling, 15ms Latency**: Local bridge communicates with the daemon over a `0600` Unix Domain Socket (`~/.gemgo/daemon.sock`) with in-memory channel wakeups.

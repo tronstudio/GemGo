@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GemGo Posters</title>
+  <style>
+    :root {
+      --paper: #f4f3ee;
+      --ink: #0d0d0d;
+      --muted: #5c5c58;
+      --line: #1a1a18;
+      --soft-line: #d4d2c9;
+      --accent: #ff3b00;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1280px;
+      height: 720px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      overflow: hidden;
+    }
+    .slide {
+      display: none;
+      width: 1280px;
+      height: 720px;
+      background: var(--paper);
+      padding: 48px 64px;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .slide.active { display: flex; }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid var(--line);
+      padding-bottom: 16px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .sq { width: 12px; height: 12px; background: var(--accent); display: inline-block; }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--soft-line);
+      padding-top: 16px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .accent { color: var(--accent); }
+    .h2 {
+      font-size: 54px;
+      font-weight: 900;
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+    }
+
+    /* Poster 1: Hero */
+    .s1-poster {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 24px;
+    }
+    .s1-cue {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .s1-cue strong { color: var(--ink); }
+    .s1-hero {
+      font-size: 108px;
+      font-weight: 900;
+      line-height: 0.94;
+      letter-spacing: -0.05em;
+    }
+    .s1-vs {
+      display: flex;
+      align-items: baseline;
+      gap: 24px;
+      margin-top: 8px;
+      border-top: 3px solid var(--line);
+      padding-top: 22px;
+    }
+    .s1-vs-num {
+      font-size: 44px;
+      font-weight: 900;
+      color: var(--accent);
+      letter-spacing: -0.03em;
+    }
+    .s1-vs-text {
+      font-size: 25px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    /* Poster 2: Remote Flow */
+    .s2-wrap {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 340px 140px 1fr;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .wire-phone {
+      border: 3px solid var(--line);
+      background: #fff;
+      height: 390px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .wp-top {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--soft-line);
+      padding-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .msg-user {
+      background: var(--ink);
+      color: #fff;
+      padding: 14px 16px;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.4;
+      margin-top: 18px;
+    }
+    .msg-reply {
+      border: 2px solid var(--line);
+      background: var(--paper);
+      padding: 14px 16px;
+      font-size: 15px;
+      line-height: 1.45;
+      margin-top: 14px;
+    }
+    .connector { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .conn-line { width: 100%; height: 3px; background: var(--accent); }
+    .conn-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .solid-mac {
+      background: var(--ink);
+      color: #f4f3ee;
+      height: 390px;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: "SF Mono", Menlo, monospace;
+    }
+    .mac-head {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #8c8c85;
+      border-bottom: 1px solid #2c2c2a;
+      padding-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .mac-code { font-size: 15px; line-height: 1.85; flex: 1; margin-top: 18px; }
+    .m-accent { color: var(--accent); font-weight: 700; }
+    .m-dim { color: #7c7c76; }
+
+    /* Poster 3: All-in-One Highlights + CTA */
+    .s3-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      margin: 18px 0 8px;
+      gap: 22px;
+    }
+    .s3-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 2px solid var(--line);
+      border-bottom: 2px solid var(--line);
+      flex: 1;
+    }
+    .s3-col {
+      padding: 26px 34px 26px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s3-col.right {
+      border-left: 2px solid var(--line);
+      padding: 26px 0 26px 34px;
+    }
+    .kicker {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .big-num {
+      font-size: 64px;
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      margin: 8px 0 14px;
+    }
+    .bar-row { margin-top: 10px; }
+    .bar-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+    .track {
+      width: 100%;
+      height: 20px;
+      background: #e3e1d8;
+      border: 2px solid var(--line);
+    }
+    .fill-a { width: 12%; height: 100%; background: var(--ink); }
+    .fill-g { width: 100%; height: 100%; background: var(--accent); }
+    .spec-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .strike {
+      color: var(--muted);
+      text-decoration: line-through;
+      font-weight: 500;
+    }
+    .cta-strip {
+      background: var(--ink);
+      color: var(--paper);
+      padding: 20px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .cta-cmd {
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .cta-steps {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: #d4d2c9;
+    }
+  </style>
+</head>
+<body>
+  <!-- Poster 1: Hero -->
+  <section class="slide active" id="slide-1">
+    <div class="header">
+      <div class="brand"><span class="sq"></span> GEMGO</div>
+      <div>DESKTOP · WEB · MOBILE · REAL HTTP MCP</div>
+    </div>
+    <div class="s1-poster">
+      <div class="s1-cue"><strong>GEMINI</strong> &nbsp;VS&nbsp; <strong>ANTIGRAVITY</strong></div>
+      <div class="s1-hero">Turn your Gemini<br>into <span class="accent">10×</span> Antigravity.</div>
+      <div class="s1-vs">
+        <div class="s1-vs-num">6 MB · 0 DEPS</div>
+        <div class="s1-vs-text">Code on your Mac from Gemini Desktop, Web &amp; Mobile App.</div>
+      </div>
+    </div>
+    <div class="footer">
+      <div>github.com/tronstudio/GemGo</div>
+      <div>01 / 03</div>
+    </div>
+  </section>
+
+  <!-- Poster 2: Remote Flow -->
+  <section class="slide" id="slide-2">
+    <div class="header">
+      <div class="brand"><span class="sq"></span> ARCHITECTURE &amp; REMOTE</div>
+      <div>WEB &amp; MOBILE APP</div>
+    </div>
+    <div class="h2" style="margin-top: 12px;">Control your Mac <span class="accent">from your phone.</span></div>
+    <div class="s2-wrap">
+      <div class="wire-phone">
+        <div>
+          <div class="wp-top"><span>GEMINI APP</span><span>MOBILE / WEB</span></div>
+          <div class="msg-user">@gemgo run tests and build release</div>
+          <div class="msg-reply">
+            <strong>DONE · 1.2s</strong><br>
+            9/9 tests passed.<br>
+            macOS binary ready.
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--muted); font-weight:700; letter-spacing:0.06em;">NO GIT BRIDGE · DIRECT SHELL</div>
+      </div>
+
+      <div class="connector">
+        <div class="conn-label">HTTPS</div>
+        <div class="conn-line"></div>
+        <div class="conn-label">OAUTH 2.1</div>
+      </div>
+
+      <div class="solid-mac">
+        <div class="mac-head"><span>MACOS · GEMGO --DAEMON</span><span>OUTSIDE SANDBOX</span></div>
+        <div class="mac-code">
+          <div><span class="m-accent">$</span> go test -race ./...</div>
+          <div class="m-dim">ok  github.com/tronstudio/GemGo  1.21s</div>
+          <br>
+          <div><span class="m-accent">$</span> run_shell (18s → auto background)</div>
+          <div class="m-dim">Zero 30s timeout drops. Clean process tree.</div>
+          <br>
+          <div><span class="m-accent">$</span> cdp_browser_read</div>
+          <div class="m-dim">Read logged-in Chrome tabs directly.</div>
+        </div>
+        <div style="font-size:12px; color:#8c8c85;">TAILSCALE FUNNEL · $0 SERVER</div>
+      </div>
+    </div>
+    <div class="footer">
+      <div>Local 15ms Unix Socket · Remote Streamable HTTP</div>
+      <div>02 / 03</div>
+    </div>
+  </section>
+
+  <!-- Poster 3: Highlights + Quickstart -->
+  <section class="slide" id="slide-3">
+    <div class="header">
+      <div class="brand"><span class="sq"></span> WHY GEMGO</div>
+      <div>READY IN 60 SECONDS</div>
+    </div>
+    <div class="s3-main">
+      <div class="s3-grid">
+        <div class="s3-col">
+          <div>
+            <div class="kicker">QUOTA COMPARISON</div>
+            <div class="big-num accent">10× Quota</div>
+            <div class="bar-row">
+              <div class="bar-top"><span>Antigravity / API</span><span style="color:var(--muted);">HITS LIMIT FAST</span></div>
+              <div class="track"><div class="fill-a"></div></div>
+            </div>
+            <div class="bar-row" style="margin-top: 18px;">
+              <div class="bar-top"><span>Gemini Plan + GemGo</span><span class="accent">10× · $0 EXTRA</span></div>
+              <div class="track"><div class="fill-g"></div></div>
+            </div>
+          </div>
+          <div style="font-size:15px; color:var(--muted); font-weight:600; margin-top:14px;">Use your existing Gemini subscription directly on macOS.</div>
+        </div>
+
+        <div class="s3-col right">
+          <div>
+            <div class="kicker">LOCAL FASTEST · REAL HTTP MCP</div>
+            <div class="big-num">15ms <span class="accent">&amp;</span> HTTP</div>
+            <ul class="spec-list">
+              <li>6 MB static Go binary · 1-command LaunchAgent</li>
+              <li>Native Streamable HTTP + OAuth 2.1 (PKCE S256)</li>
+              <li>8-char one-time pair code · 1-cmd revoke all</li>
+              <li class="strike">No Node.js · No Python · No npx / uvx · No Git hacks</li>
+            </ul>
+          </div>
+          <div style="font-size:15px; color:var(--muted); font-weight:600; margin-top:14px;">Pure Go stdlib · Loopback-only security · MIT License</div>
+        </div>
+      </div>
+
+      <div class="cta-strip">
+        <div class="cta-cmd">brew install tronstudio/tap/gemgo</div>
+        <div class="cta-steps">1. INSTALL <span class="accent">→</span> 2. PAIR <span class="accent">→</span> 3. @GEMGO</div>
+      </div>
+    </div>
+    <div class="footer">
+      <div>https://github.com/tronstudio/GemGo</div>
+      <div>03 / 03</div>
+    </div>
+  </section>
+
+  <script>
+    const n = parseInt(new URLSearchParams(location.search).get('slide') || '1', 10);
+    document.querySelectorAll('.slide').forEach((s, i) => s.classList.toggle('active', i === n - 1));
+  </script>
+</body>
+</html>

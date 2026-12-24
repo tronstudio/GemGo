@@ -7,6 +7,8 @@
 
 [English](README.md) | **简体中文**
 
+![GemGo — Turn your Gemini into 10× Antigravity](docs/assets/hero.png)
+
 零依赖单文件 **macOS Gemini MCP 服务器**：让你在 **Gemini Desktop**、**Gemini 网页版**和**手机 Gemini App**（通过自定义连接器 + OAuth 2.1 + Tailscale Funnel）里直接执行本机终端命令、管理后台长任务并读取本地 Chrome 网页正文，彻底解决 macOS 沙盒拦截、`npx`/`uvx` 报错和 30 秒超时断连。
 
 ## 为什么做 GemGo？
@@ -20,6 +22,11 @@ GitHub 上绝大多数 MCP 都是为 Claude Desktop 写的 Node.js（`npx`）或
 **GemGo 用一个 ~6 MB 的纯 Go 标准库静态二进制彻底解决以上所有问题（零第三方依赖）。**
 
 ## 架构图
+
+![GemGo — Control your Mac from your phone](docs/assets/remote-flow.png)
+
+<details>
+<summary>展开查看详细技术架构图（Mermaid）</summary>
 
 ```mermaid
 flowchart LR
@@ -39,7 +46,11 @@ flowchart LR
     end
 ```
 
+</details>
+
 ## 核心特性
+
+![GemGo — 10× Quota, 15ms Local & Real HTTP MCP](docs/assets/highlights.png)
 
 - **单文件双模式**：同一个 `CGO_ENABLED=0` Go 二进制，默认是轻量 `stdio` 桥，加 `--daemon` 是 `LaunchAgent` 后台守护进程。
 - **全链路 Unix Socket，15ms 响应**：零文件轮询、零外部运行时依赖，不卡协议心跳。
