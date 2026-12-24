@@ -25,29 +25,6 @@ Most MCP servers on GitHub are built for Claude Desktop using Node.js (`npx`) or
 
 ![GemGo — Control your Mac from your phone](docs/assets/remote-flow.png)
 
-<details>
-<summary>View detailed technical architecture (Mermaid diagram)</summary>
-
-```mermaid
-flowchart LR
-    subgraph Local["macOS Local (Gemini Desktop)"]
-        GD["Gemini Desktop<br/>(Sandboxed)"] -->|stdio JSON-RPC 2.0| Bridge["gemgo<br/>(Stateless Bridge)"]
-        Bridge -->|Unix Domain Socket<br/>0600, ~15ms| Daemon
-    end
-
-    subgraph Remote["Remote (Gemini Web / Mobile App)"]
-        GW["Gemini Web / App"] -->|HTTPS + OAuth 2.1 PKCE<br/>10-min Pair Code| Tunnel["Tailscale Funnel /<br/>Cloudflare Tunnel"]
-        Tunnel -->|127.0.0.1:18765| Daemon
-    end
-
-    subgraph Core["Outside Sandbox (LaunchAgent)"]
-        Daemon["gemgo --daemon<br/>(Single Native Binary)"] --> Shell["Shell & Background Jobs<br/>(Setpgid Process Group)"]
-        Daemon --> CDP["Optional Chrome CDP<br/>(Tabs & Page Reader)"]
-    end
-```
-
-</details>
-
 ## Key Features
 
 ![GemGo — 10× Quota, 15ms Local & Real HTTP MCP](docs/assets/highlights.png)

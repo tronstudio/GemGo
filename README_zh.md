@@ -25,29 +25,6 @@ GitHub 上绝大多数 MCP 都是为 Claude Desktop 写的 Node.js（`npx`）或
 
 ![GemGo — Control your Mac from your phone](docs/assets/remote-flow.png)
 
-<details>
-<summary>展开查看详细技术架构图（Mermaid）</summary>
-
-```mermaid
-flowchart LR
-    subgraph Local["macOS 本机（Gemini Desktop）"]
-        GD["Gemini Desktop<br/>（沙盒内）"] -->|stdio JSON-RPC 2.0| Bridge["gemgo<br/>（无状态轻量桥）"]
-        Bridge -->|Unix Domain Socket<br/>0600，约 15ms| Daemon
-    end
-
-    subgraph Remote["远程（Gemini 网页版 / 手机 App）"]
-        GW["Gemini 网页 / 手机 App"] -->|HTTPS + OAuth 2.1 PKCE<br/>10 分钟一次性配对码| Tunnel["Tailscale Funnel /<br/>Cloudflare Tunnel"]
-        Tunnel -->|127.0.0.1:18765| Daemon
-    end
-
-    subgraph Core["沙盒外（LaunchAgent 常驻）"]
-        Daemon["gemgo --daemon<br/>（单文件原生二进制）"] --> Shell["Shell 与后台长任务<br/>（Setpgid 进程组清理）"]
-        Daemon --> CDP["可选 Chrome CDP<br/>（标签页与正文读取）"]
-    end
-```
-
-</details>
-
 ## 核心特性
 
 ![GemGo — 10× Quota, 15ms Local & Real HTTP MCP](docs/assets/highlights.png)
