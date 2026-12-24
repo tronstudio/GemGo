@@ -233,3 +233,68 @@ func TestCDPHandshakeAndFrameBounds(t *testing.T) {
 		t.Fatal("expected handshake failure for missing Upgrade header")
 	}
 }
+
+func TestRefreshTokenReplayRevokesFamily(t *testing.T) {
+	base = t.TempDir()
+	oauthState = oauthDisk{
+		Clients: map[string]oauthClient{
+			"c1": {Redirects: []string{"https://google.com/callback"}, Method: "none"},
+		},
+		Tokens: map[string]oauthToken{},
+	}
+	now := time.Now().Unix()
+	oldRefresh := "refresh-token-1"
+	oauthState.Tokens[digest(oldRefresh)] = oauthToken{Client: "c1", Kind: "refresh", Exp: now + 3600, Family: "fam1"}
+
+	// First rotation succeeds.
+	form1 := url.Values{"grant_type": {"refresh_token"}, "client_id": {"c1"}, "refresh_token": {oldRefresh}}
+	r1 := httptest.NewRequest("POST", "https://example.com/token", strings.NewReader(form1.Encode()))
+	r1.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w1 := httptest.NewRecorder()
+	tokenEndpoint(w1, r1, false)
+	if w1.Code != 200 {
+		t.Fatalf("first refresh failed: %d %s", w1.Code, w1.Body.String())
+	}
+	var resp1 map[string]any
+	if err := json.Unmarshal(w1.Body.Bytes(), &resp1); err != nil {
+		t.Fatal(err)
+	}
+	newAccess, _ := resp1["access_token"].(string)
+	newRefresh, _ := resp1["refresh_token"].(string)
+	if newAccess == "" || newRefresh == "" {
+		t.Fatalf("missing rotated tokens: %v", resp1)
+	}
+
+	// Replaying the old refresh token must fail and revoke the entire family.
+	r2 := httptest.NewRequest("POST", "https://example.com/token", strings.NewReader(form1.Encode()))
+	r2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w2 := httptest.NewRecorder()
+	tokenEndpoint(w2, r2, false)
+	if w2.Code != 400 {
+		t.Fatalf("expected 400 on replay, got %d", w2.Code)
+	}
+	if _, ok := oauthState.Tokens[digest(newAccess)]; ok {
+		t.Fatal("new access token was not revoked after replay")
+	}
+	if _, ok := oauthState.Tokens[digest(newRefresh)]; ok {
+		t.Fatal("new refresh token was not revoked after replay")
+	}
+}
+
+func TestCancelAllJobsGracefulShutdown(t *testing.T) {
+	jobs = filepath.Join(t.TempDir(), "jobs")
+	ensure()
+	id, err := submit("sleep 30", t.TempDir(), 60)
+	if err != nil {
+		t.Fatalf("submit failed: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	cancelAllJobs(3 * time.Second)
+	out, bad := status(id, 20, 2000)
+	if bad {
+		t.Fatalf("status failed: %s", out)
+	}
+	if !strings.Contains(out, "state=cancelled") {
+		t.Fatalf("expected cancelled state, got: %s", out)
+	}
+}

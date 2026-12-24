@@ -122,6 +122,12 @@ The daemon must be running in remote mode. Registered clients remain registered.
 - `GEMGO_TRUST_PROXY_HEADERS`: By default, rate limiting uses the TCP peer address (loopback). Set to `1` **only** when a local proxy overwrites or appends a verified client IP as the last `X-Forwarded-For` entry and cannot be bypassed; otherwise the header can be spoofed.
 - `GEMGO_PUBLIC_URL`: Explicit public HTTPS origin for OAuth metadata (optional; auto-detected from request host if omitted).
 
+## Security Model
+
+- **Full Current-User Shell Access**: `run_shell` and `run_background` execute `/bin/bash -lc` as your macOS user (with Desktop/Documents/Downloads TCC permissions pre-warmed). Treat GemGo with the same trust boundary as your local terminal.
+- **Prompt Injection Awareness**: Only connect GemGo to your own trusted Gemini account, and avoid letting the model blindly run destructive commands derived from untrusted web pages or files.
+- **Minimal Attack Surface**: Local mode opens zero ports. Remote mode binds to loopback only and requires OAuth 2.1 (PKCE S256, 10-minute one-time pair code, refresh token rotation with replay revocation). You can revoke all remote sessions anytime with `~/.gemgo/gemgo revoke-all`.
+
 ## License
 
 MIT

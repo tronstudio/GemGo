@@ -17,8 +17,8 @@ fi
 echo "=== 1. Installing GemGo (zero-dependency Go binary) ==="
 umask 077
 mkdir -p "${HOME}/Library/LaunchAgents"
-mkdir -p "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs,cancel}
-chmod 0700 "${INSTALL_DIR}" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs,cancel}
+mkdir -p "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs}
+chmod 0700 "${INSTALL_DIR}" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/jobs" "${INSTALL_DIR}/jobs"/{pending,running,done,logs}
 
 install_from_source() {
   local tmp_bin="${INSTALL_DIR}/.gemgo.tmp.$$"

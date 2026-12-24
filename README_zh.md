@@ -122,6 +122,12 @@ tailscale funnel --bg 18765
 - `GEMGO_TRUST_PROXY_HEADERS`：默认按直连 TCP 地址限流（仅监听回环地址）。仅当本机代理会覆盖或追加经验证的客户端地址到 `X-Forwarded-For` 最后一项且无法绕过代理时，才可设为 `1`；否则该请求头可能被伪造。
 - `GEMGO_PUBLIC_URL`：显式指定公网 HTTPS 地址（可选，不填则自动从请求头推导）。
 
+## 安全边界说明
+
+- **完整当前用户 Shell 权限**：`run_shell` / `run_background` 以当前 macOS 用户身份执行 `/bin/bash -lc`（并已预热桌面/文稿/下载目录权限），具备与本机终端相同的读写与执行能力。
+- **防范 Prompt Injection**：仅在你信任的 Gemini 个人账号下连接 GemGo；读取不可信网页或外部内容时，注意不要让模型直接执行未经确认的破坏性命令。
+- **最小暴露面**：本地模式不监听任何网络端口；远程模式强制只绑定回环地址，并通过 OAuth 2.1（PKCE S256 + 10 分钟一次性配对码 + Refresh Token 轮换与重放吊销）保护，可随时执行 `~/.gemgo/gemgo revoke-all` 撤销全部远程令牌。
+
 ## License
 
 MIT
