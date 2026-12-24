@@ -233,7 +233,7 @@ func main() {
 		remote := fs.Bool("remote", false, "")
 		listen := fs.String("listen", "127.0.0.1:18765", "")
 		public := fs.String("public-url", "", "")
-		fileIPC := fs.Bool("file-ipc", false, "")
+		fileIPC := fs.Bool("file-ipc", true, "")
 		fs.Parse(os.Args[2:])
 		if fs.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "invalid arguments")

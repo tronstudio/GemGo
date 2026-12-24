@@ -7,7 +7,7 @@ PLIST="${HOME}/Library/LaunchAgents/com.gemgo.daemon.plist"
 REPO="${GEMGO_REPO:-tronstudio/GemGo}"
 DAEMON_FLAGS=()
 ENABLE_REMOTE=0
-ENABLE_FILE_IPC=0
+ENABLE_FILE_IPC=1
 
 for arg in "$@"; do
   case "$arg" in
@@ -17,8 +17,11 @@ for arg in "$@"; do
     --file-ipc)
       ENABLE_FILE_IPC=1
       ;;
+    --no-file-ipc)
+      ENABLE_FILE_IPC=0
+      ;;
     *)
-      echo "❌ Unknown flag: $arg (supported: --remote, --file-ipc)" >&2
+      echo "❌ Unknown flag: $arg (supported: --remote, --file-ipc, --no-file-ipc)" >&2
       exit 1
       ;;
   esac
@@ -30,8 +33,8 @@ if (( ENABLE_REMOTE )); then
     DAEMON_FLAGS+=(--public-url "${GEMGO_PUBLIC_URL}")
   fi
 fi
-if (( ENABLE_FILE_IPC )); then
-  DAEMON_FLAGS+=(--file-ipc)
+if (( ! ENABLE_FILE_IPC )); then
+  DAEMON_FLAGS+=(--file-ipc=false)
 fi
 
 echo "=== 1. Installing GemGo (zero-dependency Go binary) ==="
@@ -199,6 +202,8 @@ if (( ENABLE_FILE_IPC )); then
   if [[ -f "./scripts/file_ipc_call.py" ]]; then
     cp -f "./scripts/file_ipc_call.py" "${INSTALL_DIR}/file-ipc/call.py"
     chmod +x "${INSTALL_DIR}/file-ipc/call.py"
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/scripts/file_ipc_call.py" -o "${INSTALL_DIR}/file-ipc/call.py" 2>/dev/null && chmod +x "${INSTALL_DIR}/file-ipc/call.py" || true
   fi
 fi
 
