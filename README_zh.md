@@ -34,6 +34,7 @@ GitHub 上绝大多数 MCP 都是为 Claude Desktop 写的 Node.js（`npx`）或
 - **防超时自动转后台**：`run_shell` 最多同步等 18 秒，超时自动转后台并返回 `job_id`，绝不撞客户端超时红线。
 - **完整进程组清理**：子进程启用 `Setpgid: true`，取消/超时时对整棵进程组先 `SIGTERM` 等 500ms 再 `SIGKILL`，杜绝孤儿进程。
 - **可选远程模式（`--remote`）**：内置极简 Streamable HTTP `/mcp` + OAuth 2.1（DCR + PKCE S256 + 10 分钟一次性配对码 + Token 摘要落盘）。配合免费 **Tailscale Funnel**，**0 元、无需服务器、无需买域名**即可在手机 Gemini App 里 `@` 本机。
+- **可选防压缩掉线文件信箱（`--file-ipc`）**：默认关闭的本地 `inbox/outbox` 通道（`~/.gemgo/file-ipc/`）。在 Gemini 桌面端已挂载本地目录时，即使长对话上下文压缩导致 `@gemgo` MCP 掉线，也能零权限弹窗无缝调用 GemGo 全部工具。
 - **安装期 TCC 权限预热**：`install.sh` 装完时主动访问一次桌面/文稿/下载目录，趁你在电脑前一次性点掉 macOS 授权弹窗，避免出门手机远程调用时卡权限。
 
 ## 前置条件
@@ -92,6 +93,24 @@ tailscale funnel --bg 18765
 2. 在 Mac 终端运行 `~/.gemgo/gemgo pair` 获取 10 分钟一次性配对码（`XXXX-XXXX`）。
 3. 在弹出的授权页输入配对码确认，新开对话输入 `@gemgo` 即可在手机上遥控 Mac！
 
+### 3. 防压缩掉线文件信箱模式（`--file-ipc`，可选）
+
+在 Gemini 桌面端长对话中，触发上下文压缩有时会导致 `@gemgo` MCP 掉线。如果你习惯在会话中挂载本机目录（如 `~`），可以开启可选的 **File-IPC 文件信箱通道**，实现零弹窗、永不因压缩断联的本机调用：
+
+```bash
+bash install.sh --file-ipc
+# 也可与远程模式同时开启：
+bash install.sh --remote --file-ipc
+```
+
+开启后，可通过内置脚本直接调用 GemGo 全部工具（`run_shell`、`run_background`、`job_status`、`chrome8888_tabs` 等）：
+
+```bash
+python3 ~/.gemgo/file-ipc/call.py run_shell '{"command":"echo hello","cwd":"~"}'
+```
+
+请求会从 `~/.gemgo/file-ipc/inbox/` 原子认领，由宿主机守护进程执行（自动拒绝 `__pair` 等内部管理指令）并原子写回 `outbox/`（超过 24 小时自动清理）。该模式**默认关闭**，仅建议在个人受控 Mac 上启用。
+
 ### 管理远程授权
 
 ```bash
@@ -114,7 +133,7 @@ tailscale funnel --bg 18765
 
 - **完整当前用户 Shell 权限**：`run_shell` / `run_background` 以当前 macOS 用户身份执行 `/bin/bash -lc`（并已预热桌面/文稿/下载目录权限），具备与本机终端相同的读写与执行能力。
 - **防范 Prompt Injection**：仅在你信任的 Gemini 个人账号下连接 GemGo；读取不可信网页或外部内容时，注意不要让模型直接执行未经确认的破坏性命令。
-- **最小暴露面**：本地模式不监听任何网络端口；远程模式强制只绑定回环地址，并通过 OAuth 2.1（PKCE S256 + 10 分钟一次性配对码 + Refresh Token 轮换与重放吊销）保护，可随时执行 `~/.gemgo/gemgo revoke-all` 撤销全部远程令牌。
+- **最小暴露面**：本地模式不监听任何网络端口；远程模式强制只绑定回环地址，并通过 OAuth 2.1（PKCE S256 + 10 分钟一次性配对码 + Refresh Token 轮换与重放吊销）保护；可选 `--file-ipc` 默认关闭，内置符号链接/超大请求/管理指令拦截，仅建议在个人单用户受控电脑上启用。可随时执行 `~/.gemgo/gemgo revoke-all` 撤销全部远程令牌。
 
 ## License
 

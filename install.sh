@@ -5,13 +5,33 @@ INSTALL_DIR="${HOME}/.gemgo"
 BIN="${INSTALL_DIR}/gemgo"
 PLIST="${HOME}/Library/LaunchAgents/com.gemgo.daemon.plist"
 REPO="${GEMGO_REPO:-tronstudio/GemGo}"
-REMOTE_FLAGS=()
+DAEMON_FLAGS=()
+ENABLE_REMOTE=0
+ENABLE_FILE_IPC=0
 
-if [[ "${1:-}" == "--remote" ]]; then
-  REMOTE_FLAGS=(--remote --listen "${GEMGO_LISTEN:-127.0.0.1:18765}")
+for arg in "$@"; do
+  case "$arg" in
+    --remote)
+      ENABLE_REMOTE=1
+      ;;
+    --file-ipc)
+      ENABLE_FILE_IPC=1
+      ;;
+    *)
+      echo "❌ Unknown flag: $arg (supported: --remote, --file-ipc)" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if (( ENABLE_REMOTE )); then
+  DAEMON_FLAGS+=(--remote --listen "${GEMGO_LISTEN:-127.0.0.1:18765}")
   if [[ -n "${GEMGO_PUBLIC_URL:-}" ]]; then
-    REMOTE_FLAGS+=(--public-url "${GEMGO_PUBLIC_URL}")
+    DAEMON_FLAGS+=(--public-url "${GEMGO_PUBLIC_URL}")
   fi
+fi
+if (( ENABLE_FILE_IPC )); then
+  DAEMON_FLAGS+=(--file-ipc)
 fi
 
 echo "=== 1. Installing GemGo (zero-dependency Go binary) ==="
@@ -115,7 +135,7 @@ cat > "${PLIST}" <<EOF
     <string>${XML_BIN}</string>
     <string>--daemon</string>
 EOF
-for arg in ${REMOTE_FLAGS[@]+"${REMOTE_FLAGS[@]}"}; do
+for arg in ${DAEMON_FLAGS[@]+"${DAEMON_FLAGS[@]}"}; do
   printf '    <string>%s</string>\n' "$(xml_escape "$arg")" >> "${PLIST}"
 done
 cat >> "${PLIST}" <<EOF
@@ -173,10 +193,22 @@ else
   echo "$warmup" >&2
 fi
 
+if (( ENABLE_FILE_IPC )); then
+  mkdir -p "${INSTALL_DIR}/file-ipc"/{inbox,processing,outbox}
+  chmod 0700 "${INSTALL_DIR}/file-ipc" "${INSTALL_DIR}/file-ipc"/{inbox,processing,outbox}
+  if [[ -f "./scripts/file_ipc_call.py" ]]; then
+    cp -f "./scripts/file_ipc_call.py" "${INSTALL_DIR}/file-ipc/call.py"
+    chmod +x "${INSTALL_DIR}/file-ipc/call.py"
+  fi
+fi
+
 echo ""
 echo "✅ GemGo is installed and running!"
 echo "   • Gemini Desktop (Local MCP Command): ${BIN}"
-if [[ "${1:-}" == "--remote" ]]; then
+if (( ENABLE_FILE_IPC )); then
+  echo "   • File-IPC Mailbox (Compaction-Proof): ${INSTALL_DIR}/file-ipc/"
+fi
+if (( ENABLE_REMOTE )); then
   echo "   • Remote HTTP Endpoint: http://${GEMGO_LISTEN:-127.0.0.1:18765}/mcp"
   echo "   • Generate 10-min Pair Code: ${BIN} pair"
   if command -v tailscale >/dev/null 2>&1; then

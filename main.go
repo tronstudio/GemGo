@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const serverVersion = "1.0.1"
+const serverVersion = "1.1.0"
 
 var (
 	home, _    = os.UserHomeDir()
@@ -102,7 +102,7 @@ func defCWD() string {
 
 func mustRead(p string) []os.DirEntry { x, _ := os.ReadDir(p); return x }
 
-func daemon(remote bool, listen, publicURL string) {
+func daemon(remote bool, listen, publicURL string, fileIPC bool) {
 	ensure()
 	_ = os.MkdirAll(base, 0700)
 	if c, e := net.DialTimeout("unix", socketPath, 300*time.Millisecond); e == nil {
@@ -175,12 +175,17 @@ func daemon(remote bool, listen, publicURL string) {
 			os.Exit(1)
 		}
 	}
-	logf("daemon started pid=%d socket=%s", os.Getpid(), socketPath)
+	stopIPC := make(chan struct{})
+	if fileIPC {
+		startFileIPC(stopIPC)
+	}
+	logf("daemon started pid=%d socket=%s file_ipc=%v", os.Getpid(), socketPath, fileIPC)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-sig
 		logf("daemon shutting down")
+		close(stopIPC)
 		_ = ln.Close()
 	}()
 	for {
@@ -228,12 +233,13 @@ func main() {
 		remote := fs.Bool("remote", false, "")
 		listen := fs.String("listen", "127.0.0.1:18765", "")
 		public := fs.String("public-url", "", "")
+		fileIPC := fs.Bool("file-ipc", false, "")
 		fs.Parse(os.Args[2:])
 		if fs.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "invalid arguments")
 			os.Exit(1)
 		}
-		daemon(*remote, *listen, *public)
+		daemon(*remote, *listen, *public, *fileIPC)
 		return
 	}
 	stdio()

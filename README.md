@@ -34,6 +34,7 @@ Most MCP servers on GitHub are built for Claude Desktop using Node.js (`npx`) or
 - **Anti-Timeout Background Jobs**: `run_shell` waits up to 18s synchronously and automatically hands off long tasks to background with a `job_id` — never hitting Gemini's client timeout.
 - **Clean Process Group Cleanup**: Uses `Setpgid: true` and `SIGTERM → 500ms → SIGKILL` on the entire process group to prevent orphan child processes.
 - **Optional Remote Mode (`--remote`)**: Built-in Streamable HTTP `/mcp` + OAuth 2.1 (DCR + PKCE S256 + 10-minute one-time pair code + persistent token hashes). Zero server or domain required when paired with free **Tailscale Funnel**.
+- **Optional Compaction-Proof File-IPC Mailbox (`--file-ipc`)**: Opt-in local inbox/outbox watcher (`~/.gemgo/file-ipc/`) so Gemini Desktop (with a connected local folder) can still invoke every GemGo tool with zero permission popups even if long-chat context compaction drops `@gemgo` MCP.
 - **TCC Permission Warmup**: `install.sh` triggers macOS Desktop/Documents/Downloads permission prompts upfront while you are at your Mac, preventing silent permission blocks when invoking remotely from your phone.
 
 ## Prerequisites
@@ -92,6 +93,24 @@ Then:
 2. Run `~/.gemgo/gemgo pair` in your Mac terminal to get a 10-minute one-time pair code (`XXXX-XXXX`).
 3. Enter the pair code on the authorization page, open a new chat, and `@gemgo` from your phone or browser!
 
+### 3. Compaction-Proof File-IPC Mode (`--file-ipc`, Optional)
+
+In long Gemini Desktop sessions, context compaction can occasionally drop `@gemgo` MCP bindings. If you already connect your home folder (`~`) in Gemini Desktop, you can enable the opt-in **File-IPC Mailbox** so Gemini can seamlessly keep running commands through the host daemon with zero permission popups:
+
+```bash
+bash install.sh --file-ipc
+# Or combine with remote mode:
+bash install.sh --remote --file-ipc
+```
+
+Invoke any GemGo tool (`run_shell`, `run_background`, `job_status`, `chrome8888_tabs`, etc.) via the bundled helper script:
+
+```bash
+python3 ~/.gemgo/file-ipc/call.py run_shell '{"command":"echo hello","cwd":"~"}'
+```
+
+Requests are atomically claimed from `~/.gemgo/file-ipc/inbox/`, executed by the running daemon (excluding internal admin commands like `__pair`), and returned atomically to `outbox/` (cleaned up every 24 hours). **Disabled by default** — enable only on your personal trusted Mac.
+
 ### Manage remote access
 
 ```bash
@@ -114,7 +133,7 @@ The daemon must be running in remote mode. Registered clients remain registered.
 
 - **Full Current-User Shell Access**: `run_shell` and `run_background` execute `/bin/bash -lc` as your macOS user (with Desktop/Documents/Downloads TCC permissions pre-warmed). Treat GemGo with the same trust boundary as your local terminal.
 - **Prompt Injection Awareness**: Only connect GemGo to your own trusted Gemini account, and avoid letting the model blindly run destructive commands derived from untrusted web pages or files.
-- **Minimal Attack Surface**: Local mode opens zero ports. Remote mode binds to loopback only and requires OAuth 2.1 (PKCE S256, 10-minute one-time pair code, refresh token rotation with replay revocation). You can revoke all remote sessions anytime with `~/.gemgo/gemgo revoke-all`.
+- **Minimal Attack Surface**: Local mode opens zero ports. Remote mode binds to loopback only and requires OAuth 2.1 (PKCE S256, 10-minute one-time pair code, refresh token rotation with replay revocation). Optional `--file-ipc` is off by default, rejects symlinks/oversized files/admin commands, and should only be enabled on personal single-user machines where the connected folder is trusted. You can revoke all remote sessions anytime with `~/.gemgo/gemgo revoke-all`.
 
 ## License
 
